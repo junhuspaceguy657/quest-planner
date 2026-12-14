@@ -73,7 +73,7 @@ details summary{cursor:pointer;font-weight:600}
 </style>
 </head>
 <body>
-<header><h1>⚔️ 퀘스트 플래너 <small style="font-size:11px;color:var(--mu)">v33</small></h1><div><button id="sync" class="i" onclick="syncNow(true)">☁️ 동기화</button> <span id="date"></span></div></header>
+<header><h1>⚔️ 퀘스트 플래너 <small style="font-size:11px;color:var(--mu)">v34</small></h1><div><button id="sync" class="i" onclick="syncNow(true)">☁️ 동기화</button> <span id="date"></span></div></header>
 <main id="app"></main>
 <nav id="nav"></nav>
 
@@ -222,10 +222,15 @@ if(S.adjV6!=='2026-11-09'){
   const x=S.planCfg.voca=S.planCfg.voca||{};x.start='2026-11-16';x.shifts=[];x.skips=[];x.offset=0;
   S.adjV6='2026-11-09';S.dirty=true;persist();
 }
-/* 다이어트 새 계획 (Diet방 11-12): 단식 시작 11/10 — 1주차는 11/9 주 그대로 */
+/* 다이어트 새 계획 (Diet방 11-12): 단식 시작 11/10 */
 if(S.adjV7!=='2026-11-12'){
   const x=S.planCfg.diet=S.planCfg.diet||{};x.start='2026-11-10';x.shifts=[];
   S.adjV7='2026-11-12';S.dirty=true;persist();
+}
+/* 다이어트 6주 계획 (Diet방 12-14): 12/14(월) 1주차 */
+if(S.adjV8!=='2026-12-14'){
+  const x=S.planCfg.diet=S.planCfg.diet||{};x.start='2026-12-14';x.shifts=[];
+  S.adjV8='2026-12-14';S.dirty=true;persist();
 }
 S.times=S.times||{};
 
@@ -502,14 +507,14 @@ function vPlans(){
     let tot=0,dn=0;
     if(!p.kind){const L=planSlots(p);tot=L.length;dn=L.filter(x=>isDone(x.date,x.id)).length}
     if(p.units){tot+=p.units.length;dn+=Object.keys(uDone(p)).length}
-    if(p.kind)p.weeks.forEach(w=>ORDER.forEach(d=>{tot++;if(hDayOk(p,dayDate(p,w.n,d)))dn++}));
+    if(p.kind)p.weeks.forEach(w=>{const tg=w.target||4;let c_=0;ORDER.forEach(d=>{if(hDayOk(p,dayDate(p,w.n,d)))c_++});tot+=tg;dn+=Math.min(c_,tg)});
     const cur=weekNo(p,today),last=Math.max(...p.weeks.map(w=>w.n)),pc=tot?Math.round(dn/tot*100):0;
     const state=cur<0||cur<p.weeks[0].n?`시작 전 (${pStart(p)})`:cur>last?'기간 종료':`지금 ${cur}주차 / ${last}주차`;
     const weeks=p.kind?p.weeks.map(w=>{
       const a=dayDate(p,w.n,1),b=dayDate(p,w.n,0);let wd=0;
       ORDER.forEach(d=>{if(hDayOk(p,dayDate(p,w.n,d)))wd++});
       const av=hAvg(dayDate(p,w.n,0),7);
-      return `<div class="row" style="margin-top:6px"><div class="grow">${w.n}주차 · ${esc(w.title)} <span class="tag">${md(a)}–${md(b)}</span>${w.n==cur?' <span class="tag late">이번 주</span>':''}</div><span class="tag">운동·걷기 ${wd}/7일</span><span class="tag">${av==null?'체중 -':'평균 '+av.toFixed(1)+'kg'}</span></div>`;
+      return `<div class="row" style="margin-top:6px"><div class="grow">${w.n}주차 · ${esc(w.title)} <span class="tag">${md(a)}–${md(b)}</span>${w.n==cur?' <span class="tag late">이번 주</span>':''}</div><span class="tag">운동 ${wd}/${w.target||4}회</span><span class="tag">${av==null?'체중 -':'평균 '+av.toFixed(1)+'kg'}</span></div>`;
     }).join(''):(p.units?unitList(p):'')+calWeeks(p,today);
     return `<div class="card"><div class="row"><div class="grow"><b>${esc(p.name)}</b><div class="m">${state}</div></div><span class="tag">${pc}%</span></div>
       <div class="bar" style="margin:8px 0"><i style="width:${pc}%"></i></div>
@@ -558,7 +563,7 @@ function hPhase(p,date){   // 서킷 적응기: 주차별 세트 수 · 휴식 �
 }
 const hd=date=>S.health[date]||(S.health[date]={});
 function hAvg(date,n){const v=[];for(let i=0;i<n;i++){const w=parseFloat((S.health[addDay(date,-i)]||{}).weight);if(w>0)v.push(w)}return v.length?v.reduce((a,b)=>a+b)/v.length:null}
-const hDayOk=(p,date)=>{const h=S.health[date];return !!h&&(h.sets||0)>=hPhase(p,date).sets&&(+h.steps||0)>=(p.goalSteps||10000)};
+const hDayOk=(p,date)=>{const h=S.health[date];if(!h)return false;if(p.strength&&date>=p.strength.from)return !!h.st&&!!(p.strength.days[dt(date).getDay()]||{}).ex;return (h.sets||0)>=hPhase(p,date).sets};   // 걷기는 기록하지 않아요 (사용자 12-14)
 function hTick(date,k){const h=hd(date);h[k]=!h[k];save();render()}
 function hSet(date,k,v){hd(date)[k]=v;save();render()}
 function hSets(date,i,on){hd(date).sets=on?i:i-1;save();render()}
@@ -606,34 +611,64 @@ function hRangeBtns(){
   const cur=S.chartRange||'plan';
   return `<div class="row" style="margin-top:6px">${[['plan','다이어트 기간'],['3m','3개월'],['6m','6개월'],['all','전체']].map(([k,n])=>`<button class="${cur==k?'p':''}" style="flex:1;padding:5px 2px;font-size:13px" onclick="S.chartRange='${k}';save();render()">${n}</button>`).join('')}</div>`;
 }
-/* 식단 단계 (Diet방 11-12): 단식기 · 다이어트기(골라담기 600) · 복귀 1·2기(+추가식·일반식) · 복귀 3·4기(자유) · 토·일 치팅 */
+/* 식단 (Diet방 12-14): 감량기 6주 골라담기 예산(kcal·단백질) · 복귀 1주(+추가식) · 복귀 2주(+일반식) · 복귀 3주~ 참고 */
 const hStage=(p,date)=>(p.stages||[]).find(s=>date>=s.from&&date<=s.to);
+const r1=x=>Math.round(x*10)/10;
 function hCart(date,id,d){const c=hd(date).cart=hd(date).cart||{};c[id]=Math.max(0,(c[id]||0)+d);save();render()}
+function hVeg(p,date){let n=0;const mon=ymd(mondayOf(date));for(let i=0;i<7;i++){const c=(S.health[addDay(mon,i)]||{}).cart||{};p.food.cart.forEach(x=>{if(x.veg)n+=(c[x.id]||0)})}return n}
 function hFood(p,date,h){
-  const st=hStage(p,date),F=p.food,dw=dt(date).getDay(),we=dw==0||dw==6;
+  const st=hStage(p,date),F=p.food;
   const water=`<div class="row" style="margin-top:8px"><label class="m"><input type="checkbox" ${h.water?'checked':''} onchange="hTick('${date}','water')"> 물 충분히 마셨어요</label></div>
-    <div class="m" style="margin-top:6px">${esc(F.common)}</div>`;
-  if(!st)return `<h2>🍽️ 오늘의 식단</h2><div class="card m">식단 계획 기간이 아니에요 (${md(p.stages[0].from)}~${md(p.stages[p.stages.length-1].to)})</div>`;
+    <div class="m" style="margin-top:6px">${esc(F.common)}</div><div class="m" style="margin-top:4px">⚠️ ${esc(F.warn)}</div>`;
+  if(!st)return `<h2>🍽️ 오늘의 식단</h2><div class="card m">식단 계획 기간이 아니에요 (${md(p.stages[0].from)}부터)</div>`;
   let o=`<h2>🍽️ 오늘의 식단 <span class="tag">${esc(st.name)}</span> <span class="tag">${md(st.from)}–${md(st.to)}</span></h2>`;
-  if(st.key=='fast')return o+`<div class="card"><b>단식 — 0kcal</b><div class="m" style="margin-top:4px">허용: ${esc(F.fastAllow)}</div>
-    ${date==st.to?`<div class="item ${h.md?'done':''}"><input type="checkbox" ${h.md?'checked':''} onchange="hTick('${date}','md')"><div class="grow"><div class="t">${esc(F.fastBreak)}</div></div></div>`:''}
-    <div class="m" style="margin-top:6px">⚠️ ${esc(F.warn)}</div>${water}</div>`;
-  if(st.key=='free')return o+`<div class="card"><b>자유식</b><div class="m" style="margin-top:4px">${esc(F.keep)}</div>${water}</div>`;
-  if(we)return o+`<div class="card"><div class="item ${h.cheat?'done':''}"><input type="checkbox" ${h.cheat?'checked':''} onchange="hTick('${date}','cheat')">
-      <div class="grow"><div class="t"><b>치팅 1끼</b> 약 1,000kcal (추정)</div></div></div>
-    <details><summary class="m">예시 보기</summary><div class="m" style="white-space:pre-line;margin-top:4px">${esc(F.cheat)}</div></details>${water}</div>`;
-  const c=h.cart||{},T=F.target,k=F.cart.reduce((a,x)=>a+(c[x.id]||0)*x.kcal,0),pr=F.cart.reduce((a,x)=>a+(c[x.id]||0)*x.p,0);
-  o+=`<div class="card"><div class="row"><b class="grow">단백질 골라담기 ${T}</b><span class="tag ${k>T?'late':''}">${k} / ${T}kcal · 단백질 ${pr}g</span></div>
-    <div class="bar" style="margin:8px 0"><i style="width:${Math.min(100,k/T*100)}%"></i></div>
+  if(st.key=='after')return o+`<div class="card"><div class="m" style="white-space:pre-line">${esc(F.after)}</div>${water}</div>`;
+  const wb=(F.weekly||[]).find(x=>date>=x.from&&date<=x.to),B=st.kcal?{k:st.kcal,pro:st.pro}:wb?{k:wb.kcal,pro:wb.pro}:null;
+  if(!B)return o+`<div class="card m">이 날의 예산이 없어요</div>`;
+  const c=h.cart||{},pk=(F.picks||{})[st.key],sel=pk&&pk.items.find(x=>x.id==h.pk);
+  const ck=F.cart.reduce((a,x)=>a+(c[x.id]||0)*x.kcal,0),cp=F.cart.reduce((a,x)=>a+(c[x.id]||0)*x.p,0);
+  const k=ck+(sel?sel.kcal:0),pr=cp+(sel&&sel.p!=null?sel.p:0),lo=B.k[0],hi=B.k[1];
+  const ks=k<lo?`최소까지 ${Math.round(lo-k)}kcal 더`:k<=hi?'범위 안이에요 ✓':`${Math.round(k-hi)}kcal 넘었어요`;
+  const ps=pr>=B.pro?'충족 ✓':`${r1(B.pro-pr)}g 더 필요`;
+  const vg=hVeg(p,date);
+  o+=`<div class="card"><b>단백질 골라담기</b> <span class="tag">${lo}~${hi}kcal · 단백질 ${B.pro}g+</span>
+    <div class="row" style="margin-top:8px"><div class="grow m">열량 ${Math.round(k)} / ${lo}~${hi}kcal</div><span class="tag ${k>hi?'late':''}">${ks}</span></div>
+    <div class="bar" style="margin:4px 0 8px"><i style="width:${Math.min(100,k/hi*100)}%"></i></div>
+    <div class="row"><div class="grow m">단백질 ${r1(pr)} / ${B.pro}g</div><span class="tag ${pr>=B.pro?'':'late'}">${ps}</span></div>
+    <div class="bar" style="margin:4px 0 8px"><i style="width:${Math.min(100,pr/B.pro*100)}%"></i></div>
     ${F.cart.map(x=>`<div class="row" style="margin-top:6px"><div class="grow">${esc(x.t)}<div class="m">${x.kcal}kcal · 단백질 ${x.p}g</div></div>
       <button class="i" onclick="hCart('${date}','${x.id}',-1)">−</button><b style="min-width:24px;text-align:center">${c[x.id]||0}</b><button class="i" onclick="hCart('${date}','${x.id}',1)">+</button></div>`).join('')}
-    <div class="m" style="margin-top:6px">${k<T?`${T-k}kcal 더 담을 수 있어요`:k==T?'딱 맞아요':`${k-T}kcal 넘었어요`}</div>`;
-  if(st.key=='ret1'||st.key=='ret2'){const X=st.key=='ret1'?F.extra:F.normal;
-    o+=`<div class="item ${h.mx?'done':''}" style="margin-top:8px"><input type="checkbox" ${h.mx?'checked':''} onchange="hTick('${date}','mx')">
-      <div class="grow"><div class="t"><b>${esc(X.name)}</b> 약 ${X.kcal}kcal (추정)</div></div></div>
-      <details><summary class="m">${esc(X.name)} 메뉴 보기</summary>${X.items.map(i=>`<div class="m">· ${esc(i[0])} — ${esc(i[1])}kcal</div>`).join('')}
-      <div class="m" style="white-space:pre-line;margin-top:6px">${esc(F.shops)}</div></details>`}
-  return o+water+'</div>';
+    ${pk?`<div style="margin-top:12px"><b>${esc(pk.name)}</b> <span class="m">${esc(pk.hint)}</span>
+      <select style="width:100%;margin-top:4px" onchange="hSet('${date}','pk',this.value)"><option value="">선택 안 함</option>${pk.items.map(x=>`<option value="${x.id}" ${h.pk==x.id?'selected':''}>${esc(x.t)} — ${x.kcal}kcal${x.p!=null?' · '+x.p+'g':''}</option>`).join('')}</select>
+      ${sel&&sel.p==null?'<div class="m">이 메뉴는 단백질 표시값이 없어 합계에 넣지 않았어요 — 골라담기로 채워요</div>':''}</div>`:''}
+    <div class="row" style="margin-top:10px"><div class="grow m">🥒 이번 주 야채 ${vg} / ${F.veg.min}~${F.veg.max}개 (오이 1개 ≈ 200g · 서브웨이 1개 = 오이 1개)</div><span class="tag ${vg>=F.veg.min?'':'late'}">${vg>=F.veg.min?'채웠어요':'부족'}</span></div>
+    ${st.carb?`<div class="m" style="margin-top:6px">탄수화물 ${st.carb} (안내 · 합계는 계산하지 않아요)</div>`:''}
+    ${st.key!='cut'?`<div class="m" style="white-space:pre-line;margin-top:6px">${esc(F.revTip)}</div>`:''}
+    <details style="margin-top:8px"><summary class="m">안내 · 예시 · 메뉴 정보</summary>
+      <div class="m" style="white-space:pre-line;margin-top:4px">${esc(F.tips)}</div>
+      <div class="m" style="margin-top:6px"><b>예시</b></div><div class="m" style="white-space:pre-line">${esc(F.examples)}</div>
+      <div class="m" style="white-space:pre-line;margin-top:6px">${esc(F.menus)}</div>
+      ${st.key!='cut'?`<div class="m" style="white-space:pre-line;margin-top:6px">${esc(F.shops)}</div>`:''}</details>
+    ${water}</div>`;
+  return o;
+}
+function hWorkout(p,date,h){
+  const ph=hPhase(p,date),SG=p.strength;
+  if(SG&&date>=SG.from){
+    const D=SG.days[dt(date).getDay()];
+    if(!D||D.rest)return `<h2>💪 오늘의 운동 <span class="tag">스트렝스 홈트</span></h2><div class="card"><b>${esc(D?D.t:'휴식')}</b><div class="m" style="margin-top:4px">${esc(D&&D.rest||'휴식 · 스트레칭 · 관절 회복')}</div></div>`;
+    return `<h2>💪 오늘의 운동 <span class="tag">스트렝스 홈트</span></h2><div class="card"><b>${esc(D.t)}</b>
+      ${D.ex.map(e=>`<div class="m">· ${esc(e)}</div>`).join('')}
+      <div class="item ${h.st?'done':''}" style="margin-top:8px"><input type="checkbox" ${h.st?'checked':''} onchange="hTick('${date}','st')"><div class="grow"><div class="t">오늘 홈트 완료</div></div></div>
+      <details><summary class="m">3대 원칙</summary><div class="m" style="white-space:pre-line;margin-top:4px">${esc(SG.principles)}</div></details>
+      <div class="m" style="margin-top:6px">⚠️ 어지러움·가슴 통증이 있으면 그날은 중단해요</div></div>`;
+  }
+  return `<h2>💪 오늘의 운동</h2>
+  <div class="card"><b>맨몸 서킷 · 6종 연속 = 1세트 (종목 사이 15~20초 · 세트 사이 ${esc(ph.rest)}, 총 ${ph.sets}세트)</b>${ph.name?` <span class="tag">${esc(ph.name)}</span>`:''}
+    ${ph.note?`<div class="m">${esc(ph.note)}</div>`:''}
+    ${p.circuit.map((e,i)=>{const x=(ph.mods||{})[i]||e;return `<div class="m">${i+1}. ${esc(x[0])} — ${esc(x[1])}</div>`}).join('')}
+    <div class="m" style="margin-top:6px">주 4~5회 · 횟수를 못 채워도 세트 수만 채우면 완료 · 어지러움·가슴 통증이 있으면 그날은 중단해요</div>
+    <div class="row" style="margin-top:8px">${Array.from({length:ph.sets},(_,j)=>j+1).map(i=>`<label><input type="checkbox" ${(h.sets||0)>=i?'checked':''} onchange="hSets('${date}',${i},this.checked)"> ${i}세트</label>`).join('')}</div></div>`;
 }
 function vHealth(){
   const p=HP();
@@ -664,14 +699,7 @@ function vHealth(){
     <label class="m" style="display:block;margin-top:6px"><input type="checkbox" ${h.over?'checked':''} onchange="hTick('${date}','over')"> 저녁이 700kcal를 넘었어요 → 내일 점심 자동 교체</label>
     <div class="m" style="margin-top:6px">군것질 없음 (과자·간식·야식 0) · 배고프면 제로 탄산·물, 그래도 힘들면 계란 1개</div></div>`:''}
 `}
-  <h2>💪 오늘의 운동</h2>
-  <div class="card"><b>맨몸 서킷 · 6종 연속 = 1세트 (세트 사이 ${ph.rest} 휴식, 총 ${ph.sets}세트)</b>${ph.name?` <span class="tag">${ph.name}</span>`:''}
-    ${p.circuit.map((e,i)=>{const x=(ph.mods||{})[i]||e;return `<div class="m">${i+1}. ${esc(x[0])} — ${esc(x[1])}</div>`}).join('')}
-    <div class="m" style="margin-top:6px">횟수를 못 채워도 세트 수만 채우면 완료 · 어지러움·가슴 통증이 있으면 그날은 중단해요</div>
-    <div class="row" style="margin-top:8px">${Array.from({length:ph.sets},(_,j)=>j+1).map(i=>`<label><input type="checkbox" ${(h.sets||0)>=i?'checked':''} onchange="hSets('${date}',${i},this.checked)"> ${i}세트</label>`).join('')}</div></div>
-  <div class="card"><b>🚶 걷기 · 집→사무실 약 ${goal.toLocaleString()}보</b>
-    <div class="row"><input type="number" inputmode="numeric" min="0" step="100" placeholder="오늘 걸음 수" value="${h.steps||''}" onchange="hSet('${date}','steps',this.value)" style="flex:1">
-    <span class="tag ${(+h.steps||0)>=goal?'':'late'}">${(+h.steps||0)>=goal?'달성':'목표까지 '+Math.max(0,goal-(+h.steps||0)).toLocaleString()}</span></div></div>
+  ${safe(()=>hWorkout(p,date,h))}
   <h2>⚖️ 아침 공복 체중</h2>
   <div class="card"><div class="row"><input type="number" inputmode="decimal" step="0.1" min="30" placeholder="kg" value="${h.weight||''}" onchange="hSet('${date}','weight',this.value)" style="flex:1">
     <span class="m">${w?'이번 주 체크선 '+w.line+'kg':''}</span></div>
